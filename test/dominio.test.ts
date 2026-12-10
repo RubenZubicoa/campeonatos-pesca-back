@@ -168,11 +168,58 @@ describe('asignarControles', () => {
 })
 
 describe('clasificacion', () => {
-  it('deja los puestos pendientes mientras no haya puntos', () => {
-    const manga = { id: 'm1', asignaciones: [{ participanteId: 'p1' }] }
-    const filas = clasificarManga(manga, [{ id: 'p1' }])
-    assert.equal(filas[0]?.puesto, null)
-    const final = clasificacionFinal([manga], [{ id: 'p1' }])
-    assert.equal(final[0]?.suma, null)
+  it('suma el cubo de la medida más 300 de cada captura', () => {
+    const manga = {
+      id: 'm1',
+      asignaciones: [{ participanteId: 'p1' }, { participanteId: 'p2' }],
+    }
+    const capturas = [
+      { mangaId: 'm1', participanteId: 'p1', longitud: 40 },
+      { mangaId: 'm1', participanteId: 'p1', longitud: 50 },
+      { mangaId: 'm1', participanteId: 'p2', longitud: 30 },
+      { mangaId: 'm2', participanteId: 'p1', longitud: 80 },
+    ]
+    const filas = clasificarManga(manga, [{ id: 'p1' }, { id: 'p2' }], capturas)
+    const primero = filas.find((fila) => fila.participanteId === 'p1')
+    const segundo = filas.find((fila) => fila.participanteId === 'p2')
+    assert.equal(primero?.puntos, 40 ** 3 + 300 + (50 ** 3 + 300))
+    assert.equal(segundo?.puntos, 30 ** 3 + 300)
+    assert.equal(primero?.puesto, 1)
+    assert.equal(segundo?.puesto, 2)
+  })
+
+  it('quien no captura suma cero y queda por detrás', () => {
+    const manga = {
+      id: 'm1',
+      asignaciones: [{ participanteId: 'p1' }, { participanteId: 'p2' }],
+    }
+    const filas = clasificarManga(manga, [{ id: 'p1' }, { id: 'p2' }], [
+      { mangaId: 'm1', participanteId: 'p1', longitud: 20 },
+    ])
+    const sinCapturas = filas.find((fila) => fila.participanteId === 'p2')
+    assert.equal(sinCapturas?.puntos, 0)
+    assert.equal(sinCapturas?.puesto, 2)
+  })
+
+  it('la clasificación final suma los puestos y los puntos de cada manga', () => {
+    const mangas = [
+      { id: 'm1', asignaciones: [{ participanteId: 'p1' }, { participanteId: 'p2' }] },
+      { id: 'm2', asignaciones: [{ participanteId: 'p1' }, { participanteId: 'p2' }] },
+    ]
+    const capturas = [
+      { mangaId: 'm1', participanteId: 'p2', longitud: 50 },
+      { mangaId: 'm2', participanteId: 'p1', longitud: 60 },
+    ]
+    const final = clasificacionFinal(mangas, [{ id: 'p1' }, { id: 'p2' }], capturas)
+    const p1 = final.find((fila) => fila.participanteId === 'p1')
+    const p2 = final.find((fila) => fila.participanteId === 'p2')
+    assert.deepEqual(p1?.puestos, [2, 1])
+    assert.deepEqual(p2?.puestos, [1, 2])
+    assert.equal(p1?.suma, 3)
+    assert.equal(p2?.suma, 3)
+    assert.equal(p1?.puesto, 1)
+    assert.equal(p2?.puesto, 1)
+    assert.equal(p1?.puntosTotales, 60 ** 3 + 300)
+    assert.equal(p2?.puntosTotales, 50 ** 3 + 300)
   })
 })

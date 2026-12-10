@@ -40,6 +40,8 @@ accesoRouter.get(
             id: manga.id,
             nombre: manga.nombre,
             rangos: manga.rangos,
+            openAt: manga.openAt ?? null,
+            closeAt: manga.closeAt ?? null,
             asignacion: {
               turno: asignacion.turno,
               sectorId: asignacion.sectorId,

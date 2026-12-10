@@ -296,6 +296,9 @@ function mangasRouter() {
         datos.permitirRepeticion === undefined
           ? false
           : booleano(datos.permitirRepeticion, 'permitirRepeticion tiene que ser verdadero o falso.')
+      const openAt = datos.openAt === undefined ? null : fechaOpcional(datos.openAt)
+      const closeAt = datos.closeAt === undefined ? null : fechaOpcional(datos.closeAt)
+      exigirCierrePosterior(openAt, closeAt)
 
       const [participantes, sectores, tramos, mangas] = await Promise.all([
         Participante.find({ campeonatoId }).sort({ createdAt: 1 }),
@@ -326,6 +329,8 @@ function mangasRouter() {
         rangos: [...rangos],
         asignaciones,
         visibleParaParticipantes: false,
+        openAt,
+        closeAt,
       })
       res.status(201).json(manga)
     }),
@@ -347,6 +352,9 @@ function mangasRouter() {
           'Indica si la manga es visible para los participantes.',
         )
       }
+      if (datos.openAt !== undefined) manga.openAt = fechaOpcional(datos.openAt)
+      if (datos.closeAt !== undefined) manga.closeAt = fechaOpcional(datos.closeAt)
+      exigirCierrePosterior(manga.openAt, manga.closeAt)
       const asignacionCambiada = datos.asignacion === undefined ? false : await aplicarAsignacion(campeonatoId, manga, datos.asignacion)
       if (!manga.isModified()) throw new HttpError(400, 'No hay cambios.')
       await manga.save()
@@ -639,11 +647,17 @@ async function buscarControl(campeonatoId: string, controlId: string) {
 
 async function clasificacion(req: Request, res: Response) {
   const campeonatoId = parametro(req.params.campeonatoId)
-  const [participantes, mangas] = await Promise.all([
+  const [participantes, mangas, capturas] = await Promise.all([
     Participante.find({ campeonatoId }).sort({ createdAt: 1 }),
     Manga.find({ campeonatoId }).sort({ orden: 1 }),
+    Captura.find({ campeonatoId }),
   ])
   const nombres = new Map(participantes.map((participante) => [participante.id, participante.nombre]))
+  const capturasPlanas = capturas.map((captura) => ({
+    participanteId: captura.participanteId,
+    mangaId: captura.mangaId,
+    longitud: captura.longitud,
+  }))
   const mangasPlanas = mangas.map((manga) => ({
     id: manga.id,
     asignaciones: manga.asignaciones.map((asignacion: { participanteId: string }) => ({
@@ -651,20 +665,15 @@ async function clasificacion(req: Request, res: Response) {
     })),
   }))
   const participantesPlanos = participantes.map((participante) => ({ id: participante.id }))
-  const final = clasificacionFinal(mangasPlanas, participantesPlanos)
+  const final = clasificacionFinal(mangasPlanas, participantesPlanos, capturasPlanas)
   res.json({
-    mangas: mangas.map((manga) => ({
+    mangas: mangas.map((manga, indice) => ({
       id: manga.id,
       nombre: manga.nombre,
-      filas: clasificarManga(
-        {
-          id: manga.id,
-          asignaciones: manga.asignaciones.map((asignacion: { participanteId: string }) => ({
-            participanteId: asignacion.participanteId,
-          })),
-        },
-        participantesPlanos,
-      ).map((fila) => ({ ...fila, nombre: nombres.get(fila.participanteId) ?? null })),
+      filas: clasificarManga(mangasPlanas[indice], participantesPlanos, capturasPlanas).map((fila) => ({
+        ...fila,
+        nombre: nombres.get(fila.participanteId) ?? null,
+      })),
     })),
     final: final.map((fila) => ({ ...fila, nombre: nombres.get(fila.participanteId) ?? null })),
   })
@@ -704,6 +713,17 @@ function longitudCaptura(valor: unknown) {
   const longitud = numeroFinito(valor, 'Indica una longitud en centímetros y la fecha y hora.')
   if (longitud <= 0) throw new HttpError(400, 'Indica una longitud en centímetros y la fecha y hora.')
   return longitud
+}
+
+function fechaOpcional(valor: unknown) {
+  if (valor === null || valor === '') return null
+  return fechaHora(valor)
+}
+
+function exigirCierrePosterior(openAt: unknown, closeAt: unknown) {
+  if (typeof openAt === 'string' && typeof closeAt === 'string' && openAt >= closeAt) {
+    throw new HttpError(400, 'La apertura tiene que ser anterior al cierre.')
+  }
 }
 
 function asignacionPlana(asignacion: { participanteId: string; tramoId: string; sectorId: string; turno: number }): Asignacion {

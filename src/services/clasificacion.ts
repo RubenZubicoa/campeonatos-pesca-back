@@ -19,28 +19,51 @@ type MangaRef = {
 
 type ParticipanteRef = { id: string }
 
-/** La fórmula de puntos se conectará aquí. De momento no hay puntuación. */
-export function puntosDeManga(_manga: MangaRef, _participanteId: string): number | null {
-  return null
+export type CapturaRef = {
+  participanteId: string
+  mangaId: string
+  longitud: number
 }
 
-export function clasificarManga(manga: MangaRef, participantes: ParticipanteRef[]): FilaManga[] {
+/** Cada captura vale la medida al cubo más 300. */
+export function puntosDeCaptura(longitud: number) {
+  return redondear(longitud ** 3 + 300)
+}
+
+export function puntosDeManga(mangaId: string, participanteId: string, capturas: CapturaRef[]) {
+  const total = capturas.reduce((suma, captura) => {
+    if (captura.mangaId !== mangaId || captura.participanteId !== participanteId) return suma
+    if (!Number.isFinite(captura.longitud) || captura.longitud <= 0) return suma
+    return suma + puntosDeCaptura(captura.longitud)
+  }, 0)
+  return redondear(total)
+}
+
+export function clasificarManga(
+  manga: MangaRef,
+  participantes: ParticipanteRef[],
+  capturas: CapturaRef[] = [],
+): FilaManga[] {
   const ids = idsDeManga(manga, participantes)
   const filas = ids.map((participanteId) => ({
     participanteId,
-    puntos: puntosDeManga(manga, participanteId),
+    puntos: puntosDeManga(manga.id, participanteId, capturas),
     puesto: null as number | null,
   }))
   return conPuestos(filas, (fila) => fila.puntos, false)
 }
 
-export function clasificacionFinal(mangas: MangaRef[], participantes: ParticipanteRef[]): FilaFinal[] {
+export function clasificacionFinal(
+  mangas: MangaRef[],
+  participantes: ParticipanteRef[],
+  capturas: CapturaRef[] = [],
+): FilaFinal[] {
   const ids = new Set<string>()
   for (const manga of mangas) {
     for (const id of idsDeManga(manga, participantes)) ids.add(id)
   }
 
-  const porManga = mangas.map((manga) => clasificarManga(manga, participantes))
+  const porManga = mangas.map((manga) => clasificarManga(manga, participantes, capturas))
   const filas = [...ids].map((participanteId) => {
     const puestos = porManga.map(
       (filasManga) => filasManga.find((fila) => fila.participanteId === participanteId)?.puesto ?? null,
@@ -66,7 +89,11 @@ function sumarPuntos(porManga: FilaManga[][], participanteId: string) {
     if (fila.puntos === null) return null
     total += fila.puntos
   }
-  return total
+  return redondear(total)
+}
+
+function redondear(valor: number) {
+  return Math.round(valor * 1000) / 1000
 }
 
 function idsDeManga(manga: MangaRef, participantes: ParticipanteRef[]) {

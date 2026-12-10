@@ -32,12 +32,14 @@ const schema: Schema = new Schema(
     },
     asignaciones: { type: [asignacion], default: [] },
     visibleParaParticipantes: { type: Boolean, default: false },
+    openAt: { type: String, default: null },
+    closeAt: { type: String, default: null },
   },
   { id: false, timestamps: true, collection: 'mangas' },
 )
 
 schema.index({ campeonatoId: 1, orden: 1 }, { unique: true })
 
-publicar(schema, ['id', 'nombre', 'rangos', 'asignaciones', 'visibleParaParticipantes'])
+publicar(schema, ['id', 'nombre', 'rangos', 'asignaciones', 'visibleParaParticipantes', 'openAt', 'closeAt'])
 
 export const Manga = registrar('Manga', schema)
