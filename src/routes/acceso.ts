@@ -32,7 +32,8 @@ accesoRouter.get(
       campeonato,
       mangas: mangas.flatMap((manga) => {
         const asignacion = manga.asignaciones.find(
-          (item: { participanteId: string }) => item.participanteId === participante.id,
+          (item: { participanteId: string; openAt?: string | null; closeAt?: string | null }) =>
+            item.participanteId === participante.id,
         )
         if (!asignacion) return []
         return [
@@ -40,8 +41,8 @@ accesoRouter.get(
             id: manga.id,
             nombre: manga.nombre,
             rangos: manga.rangos,
-            openAt: manga.openAt ?? null,
-            closeAt: manga.closeAt ?? null,
+            openAt: asignacion.openAt ?? null,
+            closeAt: asignacion.closeAt ?? null,
             asignacion: {
               turno: asignacion.turno,
               sectorId: asignacion.sectorId,

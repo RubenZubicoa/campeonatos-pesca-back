@@ -25,29 +25,53 @@ export type CapturaRef = {
   longitud: number
 }
 
+export type CapturaTRef = {
+  participanteId: string
+  mangaId: string
+}
+
 /** Cada captura vale la medida al cubo más 300. */
 export function puntosDeCaptura(longitud: number) {
   return redondear(longitud ** 3 + 300)
 }
 
-export function puntosDeManga(mangaId: string, participanteId: string, capturas: CapturaRef[]) {
-  const total = capturas.reduce((suma, captura) => {
+export function contarCapturasT(mangaId: string, participanteId: string, pequenas: CapturaTRef[]) {
+  return pequenas.filter((item) => item.mangaId === mangaId && item.participanteId === participanteId).length
+}
+
+/** Cada T vale los puntos T configurados en el campeonato. */
+export function puntosDeCapturasT(cantidad: number, puntosT: number) {
+  if (!Number.isFinite(cantidad) || cantidad <= 0) return 0
+  if (!Number.isFinite(puntosT) || puntosT <= 0) return 0
+  return redondear(cantidad * puntosT)
+}
+
+export function puntosDeManga(
+  mangaId: string,
+  participanteId: string,
+  capturas: CapturaRef[],
+  pequenas: CapturaTRef[] = [],
+  puntosT = 0,
+) {
+  const deMedidas = capturas.reduce((suma, captura) => {
     if (captura.mangaId !== mangaId || captura.participanteId !== participanteId) return suma
     if (!Number.isFinite(captura.longitud) || captura.longitud <= 0) return suma
     return suma + puntosDeCaptura(captura.longitud)
   }, 0)
-  return redondear(total)
+  return redondear(deMedidas + puntosDeCapturasT(contarCapturasT(mangaId, participanteId, pequenas), puntosT))
 }
 
 export function clasificarManga(
   manga: MangaRef,
   participantes: ParticipanteRef[],
   capturas: CapturaRef[] = [],
+  pequenas: CapturaTRef[] = [],
+  puntosT = 0,
 ): FilaManga[] {
   const ids = idsDeManga(manga, participantes)
   const filas = ids.map((participanteId) => ({
     participanteId,
-    puntos: puntosDeManga(manga.id, participanteId, capturas),
+    puntos: puntosDeManga(manga.id, participanteId, capturas, pequenas, puntosT),
     puesto: null as number | null,
   }))
   return conPuestos(filas, (fila) => fila.puntos, false)
@@ -57,13 +81,15 @@ export function clasificacionFinal(
   mangas: MangaRef[],
   participantes: ParticipanteRef[],
   capturas: CapturaRef[] = [],
+  pequenas: CapturaTRef[] = [],
+  puntosT = 0,
 ): FilaFinal[] {
   const ids = new Set<string>()
   for (const manga of mangas) {
     for (const id of idsDeManga(manga, participantes)) ids.add(id)
   }
 
-  const porManga = mangas.map((manga) => clasificarManga(manga, participantes, capturas))
+  const porManga = mangas.map((manga) => clasificarManga(manga, participantes, capturas, pequenas, puntosT))
   const filas = [...ids].map((participanteId) => {
     const puestos = porManga.map(
       (filasManga) => filasManga.find((fila) => fila.participanteId === participanteId)?.puesto ?? null,

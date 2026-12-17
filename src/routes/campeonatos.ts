@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express'
 import { Captura } from '../models/Captura.js'
+import { CapturaPequena } from '../models/CapturaPequena.js'
 import { Controls } from '../models/Controls.js'
 import { Manga } from '../models/Manga.js'
 import { Participante } from '../models/Participante.js'
@@ -103,6 +104,7 @@ campeonatosRouter.delete(
       Tramo.deleteMany({ campeonatoId }),
       Manga.deleteMany({ campeonatoId }),
       Captura.deleteMany({ campeonatoId }),
+      CapturaPequena.deleteMany({ campeonatoId }),
       Controls.deleteMany({ campeonatoId }),
     ])
     await campeonato.deleteOne()
@@ -116,6 +118,7 @@ recursos.use('/participantes', participantesRouter())
 recursos.use(escenarioRouter())
 recursos.use('/mangas', mangasRouter())
 recursos.use('/capturas', capturasRouter())
+recursos.use('/capturas-pequenas', capturasPequenasRouter())
 recursos.use('/controls', controlsRouter())
 recursos.get('/clasificacion', asyncHandler(clasificacion))
 campeonatosRouter.use('/:campeonatoId', recursos)
@@ -352,9 +355,34 @@ function mangasRouter() {
           'Indica si la manga es visible para los participantes.',
         )
       }
-      if (datos.openAt !== undefined) manga.openAt = fechaOpcional(datos.openAt)
-      if (datos.closeAt !== undefined) manga.closeAt = fechaOpcional(datos.closeAt)
-      exigirCierrePosterior(manga.openAt, manga.closeAt)
+      if (datos.nombre !== undefined) {
+        manga.nombre = textoObligatorio(datos.nombre, 'Indica el nombre de la manga.')
+      }
+      if (datos.rangos !== undefined) {
+        if (!Array.isArray(datos.rangos) || datos.rangos.length !== 2) {
+          throw new HttpError(400, 'Indica las dos franjas horarias.')
+        }
+        manga.rangos = [
+          rangoHorario(datos.rangos[0], 'La primera franja'),
+          rangoHorario(datos.rangos[1], 'La segunda franja'),
+        ]
+        manga.markModified('rangos')
+      }
+      if (datos.participanteId !== undefined && (datos.openAt !== undefined || datos.closeAt !== undefined)) {
+        const participanteId = textoObligatorio(datos.participanteId, 'Indica el participante.')
+        const actual = manga.asignaciones.find(
+          (item: { participanteId: string }) => item.participanteId === participanteId,
+        )
+        if (!actual) throw new HttpError(400, 'Ese participante no está en esta manga.')
+        if (datos.openAt !== undefined) actual.openAt = fechaOpcional(datos.openAt)
+        if (datos.closeAt !== undefined) actual.closeAt = fechaOpcional(datos.closeAt)
+        exigirCierrePosterior(actual.openAt, actual.closeAt)
+        manga.markModified('asignaciones')
+      } else {
+        if (datos.openAt !== undefined) manga.openAt = fechaOpcional(datos.openAt)
+        if (datos.closeAt !== undefined) manga.closeAt = fechaOpcional(datos.closeAt)
+        exigirCierrePosterior(manga.openAt, manga.closeAt)
+      }
       const asignacionCambiada = datos.asignacion === undefined ? false : await aplicarAsignacion(campeonatoId, manga, datos.asignacion)
       if (!manga.isModified()) throw new HttpError(400, 'No hay cambios.')
       await manga.save()
@@ -477,6 +505,75 @@ function capturasRouter() {
         campeonatoId: parametro(req.params.campeonatoId),
       })
       if (!borrado) throw new HttpError(404, 'Captura no encontrada.')
+      res.status(204).send()
+    }),
+  )
+
+  return router
+}
+
+function capturasPequenasRouter() {
+  const router = Router({ mergeParams: true })
+
+  router.get(
+    '/',
+    asyncHandler(async (req, res) => {
+      const filtro: Record<string, string> = { campeonatoId: parametro(req.params.campeonatoId) }
+      if (typeof req.query.participanteId === 'string' && req.query.participanteId) {
+        filtro.participanteId = req.query.participanteId
+      }
+      if (typeof req.query.mangaId === 'string' && req.query.mangaId) {
+        filtro.mangaId = req.query.mangaId
+      }
+      const capturas = await CapturaPequena.find(filtro).sort({ fechaHora: 1, id: 1 })
+      res.json(capturas)
+    }),
+  )
+
+  router.post(
+    '/',
+    asyncHandler(async (req, res) => {
+      const campeonatoId = parametro(req.params.campeonatoId)
+      const datos = cuerpo(req.body)
+      const participanteId = textoObligatorio(datos.participanteId, 'Indica el participante.')
+      const mangaId = textoObligatorio(datos.mangaId, 'Indica la manga.')
+      await exigirParticipanteYManga(campeonatoId, participanteId, mangaId)
+      const captura = await CapturaPequena.create({
+        id: crearId(),
+        campeonatoId,
+        participanteId,
+        mangaId,
+        fechaHora: fechaHora(datos.fechaHora),
+      })
+      res.status(201).json(captura)
+    }),
+  )
+
+  router.patch(
+    '/:capturaId',
+    asyncHandler(async (req, res) => {
+      const campeonatoId = parametro(req.params.campeonatoId)
+      const captura = await CapturaPequena.findOne({
+        id: parametro(req.params.capturaId),
+        campeonatoId,
+      })
+      if (!captura) throw new HttpError(404, 'Captura pequeña no encontrada.')
+      const datos = cuerpo(req.body)
+      if (datos.fechaHora !== undefined) captura.fechaHora = fechaHora(datos.fechaHora)
+      if (!captura.isModified()) throw new HttpError(400, 'No hay cambios.')
+      await captura.save()
+      res.json(captura)
+    }),
+  )
+
+  router.delete(
+    '/:capturaId',
+    asyncHandler(async (req, res) => {
+      const borrado = await CapturaPequena.findOneAndDelete({
+        id: parametro(req.params.capturaId),
+        campeonatoId: parametro(req.params.campeonatoId),
+      })
+      if (!borrado) throw new HttpError(404, 'Captura pequeña no encontrada.')
       res.status(204).send()
     }),
   )
@@ -647,16 +744,23 @@ async function buscarControl(campeonatoId: string, controlId: string) {
 
 async function clasificacion(req: Request, res: Response) {
   const campeonatoId = parametro(req.params.campeonatoId)
-  const [participantes, mangas, capturas] = await Promise.all([
+  const [participantes, mangas, capturas, pequenas, campeonato] = await Promise.all([
     Participante.find({ campeonatoId }).sort({ createdAt: 1 }),
     Manga.find({ campeonatoId }).sort({ orden: 1 }),
     Captura.find({ campeonatoId }),
+    CapturaPequena.find({ campeonatoId }),
+    Campeonato.findOne({ id: campeonatoId }),
   ])
   const nombres = new Map(participantes.map((participante) => [participante.id, participante.nombre]))
+  const puntosT = campeonato?.puntosT ?? 0
   const capturasPlanas = capturas.map((captura) => ({
     participanteId: captura.participanteId,
     mangaId: captura.mangaId,
     longitud: captura.longitud,
+  }))
+  const pequenasPlanas = pequenas.map((captura) => ({
+    participanteId: captura.participanteId,
+    mangaId: captura.mangaId,
   }))
   const mangasPlanas = mangas.map((manga) => ({
     id: manga.id,
@@ -665,12 +769,12 @@ async function clasificacion(req: Request, res: Response) {
     })),
   }))
   const participantesPlanos = participantes.map((participante) => ({ id: participante.id }))
-  const final = clasificacionFinal(mangasPlanas, participantesPlanos, capturasPlanas)
+  const final = clasificacionFinal(mangasPlanas, participantesPlanos, capturasPlanas, pequenasPlanas, puntosT)
   res.json({
     mangas: mangas.map((manga, indice) => ({
       id: manga.id,
       nombre: manga.nombre,
-      filas: clasificarManga(mangasPlanas[indice], participantesPlanos, capturasPlanas).map((fila) => ({
+      filas: clasificarManga(mangasPlanas[indice], participantesPlanos, capturasPlanas, pequenasPlanas, puntosT).map((fila) => ({
         ...fila,
         nombre: nombres.get(fila.participanteId) ?? null,
       })),

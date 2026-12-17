@@ -222,4 +222,25 @@ describe('clasificacion', () => {
     assert.equal(p1?.puntosTotales, 60 ** 3 + 300)
     assert.equal(p2?.puntosTotales, 50 ** 3 + 300)
   })
+
+  it('suma los puntos T del campeonato por cada captura pequeña de la manga', () => {
+    const manga = {
+      id: 'm1',
+      asignaciones: [{ participanteId: 'p1' }, { participanteId: 'p2' }],
+    }
+    const capturas = [{ mangaId: 'm1', participanteId: 'p1', longitud: 40 }]
+    const pequenas = [
+      { mangaId: 'm1', participanteId: 'p1' },
+      { mangaId: 'm1', participanteId: 'p1' },
+      { mangaId: 'm1', participanteId: 'p2' },
+      { mangaId: 'm2', participanteId: 'p1' },
+    ]
+    const filas = clasificarManga(manga, [{ id: 'p1' }, { id: 'p2' }], capturas, pequenas, 25)
+    const primero = filas.find((fila) => fila.participanteId === 'p1')
+    const segundo = filas.find((fila) => fila.participanteId === 'p2')
+    assert.equal(primero?.puntos, 40 ** 3 + 300 + 50)
+    assert.equal(segundo?.puntos, 25)
+    assert.equal(primero?.puesto, 1)
+    assert.equal(segundo?.puesto, 2)
+  })
 })

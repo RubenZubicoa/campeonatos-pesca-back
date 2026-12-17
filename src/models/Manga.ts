@@ -15,6 +15,8 @@ const asignacion = new Schema(
     tramoId: { type: String, required: true },
     sectorId: { type: String, required: true },
     turno: { type: Number, required: true, enum: [1, 2] },
+    openAt: { type: String, default: null },
+    closeAt: { type: String, default: null },
   },
   { _id: false },
 )
